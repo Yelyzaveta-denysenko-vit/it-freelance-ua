@@ -1,0 +1,205 @@
+// This is your Prisma schema file
+// IT-Freelance UA — Database Schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  FREELANCER
+  CLIENT
+  ADMIN
+}
+
+enum OrderStatus {
+  DRAFT
+  OPEN
+  IN_PROGRESS
+  ON_REVIEW
+  COMPLETED
+  DISPUTE
+  CANCELLED
+}
+
+enum ApplicationStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+enum PaymentStatus {
+  PENDING
+  HELD
+  RELEASED
+  REFUNDED
+  FAILED
+}
+
+enum SkillLevel {
+  BEGINNER
+  INTERMEDIATE
+  EXPERT
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String?
+  googleId     String?  @unique
+  name         String
+  avatar       String?
+  role         Role     @default(CLIENT)
+  isVerified   Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  freelancerProfile FreelancerProfile?
+  clientOrders      Order[]            @relation("ClientOrders")
+  applications      Application[]
+  sentMessages      Message[]          @relation("SentMessages")
+  chatsAsClient     Chat[]             @relation("ClientChats")
+  chatsAsFreelancer Chat[]             @relation("FreelancerChats")
+  reviewsGiven      Review[]           @relation("ReviewsGiven")
+  reviewsReceived   Review[]           @relation("ReviewsReceived")
+  notifications     Notification[]
+}
+
+model FreelancerProfile {
+  id          String  @id @default(cuid())
+  userId      String  @unique
+  user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bio         String?
+  hourlyRate  Decimal @default(0)
+  isVerified  Boolean @default(false)
+  rating      Float   @default(0)
+  reviewCount Int     @default(0)
+  portfolio   Json    @default("[]") // array of {title, description, url, imageUrl}
+  skills      FreelancerSkill[]
+}
+
+model Skill {
+  id         String            @id @default(cuid())
+  name       String            @unique
+  category   String
+  freelancers FreelancerSkill[]
+  orders     OrderSkill[]
+}
+
+model FreelancerSkill {
+  freelancerId String
+  skillId      String
+  level        SkillLevel @default(INTERMEDIATE)
+  freelancer   FreelancerProfile @relation(fields: [freelancerId], references: [id], onDelete: Cascade)
+  skill        Skill      @relation(fields: [skillId], references: [id])
+
+  @@id([freelancerId, skillId])
+}
+
+model Order {
+  id          String      @id @default(cuid())
+  title       String
+  description String
+  budget      Decimal
+  isHourly    Boolean     @default(false)
+  status      OrderStatus @default(OPEN)
+  deadline    DateTime
+  clientId    String
+  client      User        @relation("ClientOrders", fields: [clientId], references: [id])
+  skills      OrderSkill[]
+  applications Application[]
+  payment     Payment?
+  chat        Chat?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+model OrderSkill {
+  orderId String
+  skillId String
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  skill   Skill  @relation(fields: [skillId], references: [id])
+
+  @@id([orderId, skillId])
+}
+
+model Application {
+  id           String            @id @default(cuid())
+  orderId      String
+  freelancerId String
+  bidAmount    Decimal
+  coverLetter  String
+  deadline     DateTime
+  status       ApplicationStatus @default(PENDING)
+  order        Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  freelancer   User              @relation(fields: [freelancerId], references: [id])
+  createdAt    DateTime          @default(now())
+
+  @@unique([orderId, freelancerId])
+}
+
+model Payment {
+  id             String        @id @default(cuid())
+  orderId        String        @unique
+  amount         Decimal
+  status         PaymentStatus @default(PENDING)
+  liqpayOrderId  String?       @unique
+  liqpayData     Json?
+  order          Order         @relation(fields: [orderId], references: [id])
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}
+
+model Chat {
+  id           String   @id @default(cuid())
+  orderId      String   @unique
+  clientId     String
+  freelancerId String
+  order        Order    @relation(fields: [orderId], references: [id])
+  client       User     @relation("ClientChats", fields: [clientId], references: [id])
+  freelancer   User     @relation("FreelancerChats", fields: [freelancerId], references: [id])
+  messages     Message[]
+  createdAt    DateTime @default(now())
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  chatId    String
+  senderId  String
+  content   String
+  isRead    Boolean  @default(false)
+  chat      Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  sender    User     @relation("SentMessages", fields: [senderId], references: [id])
+  createdAt DateTime @default(now())
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  fromUserId String
+  toUserId   String
+  orderId    String
+  rating     Int      // 1-5
+  comment    String
+  fromUser   User     @relation("ReviewsGiven", fields: [fromUserId], references: [id])
+  toUser     User     @relation("ReviewsReceived", fields: [toUserId], references: [id])
+  createdAt  DateTime @default(now())
+
+  @@unique([fromUserId, orderId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String   // new_application, application_accepted, payment_received, etc.
+  title     String
+  body      String
+  isRead    Boolean  @default(false)
+  data      Json?
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+}
